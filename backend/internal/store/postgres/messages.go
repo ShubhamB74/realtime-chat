@@ -103,6 +103,10 @@ func (s *Store) SendMessage(ctx context.Context, p domain.SendParams) (domain.Me
 			return fmt.Errorf("insert message: %w", err)
 		}
 		msg.IdempotencyKey = p.IdempotencyKey
+		// Same transaction as the insert: the event exists if and only if the message committed.
+		if err := insertOutbox(ctx, tx, messageCreatedEvent(msg)); err != nil {
+			return err
+		}
 		recipients, err := activeMemberIDs(ctx, tx, p.ConversationID)
 		if err != nil {
 			return err
@@ -162,6 +166,9 @@ func (s *Store) EditMessage(ctx context.Context, convID, msgID, userID, body str
 		if err != nil {
 			return fmt.Errorf("update message: %w", err)
 		}
+		if err := insertOutbox(ctx, tx, messageUpdatedEvent(msg)); err != nil {
+			return err
+		}
 		recipients, err := activeMemberIDs(ctx, tx, convID)
 		if err != nil {
 			return err
@@ -209,6 +216,9 @@ func (s *Store) DeleteMessage(ctx context.Context, convID, msgID, userID string)
 			 WHERE id = $1::uuid AND conversation_id = $2::uuid RETURNING `+msgCols, msgID, convID, modSeq))
 		if err != nil {
 			return fmt.Errorf("tombstone message: %w", err)
+		}
+		if err := insertOutbox(ctx, tx, messageUpdatedEvent(msg)); err != nil {
+			return err
 		}
 		recipients, err := activeMemberIDs(ctx, tx, convID)
 		if err != nil {

@@ -27,3 +27,19 @@ Expected behaviors to verify: Redis down (cross-gateway fast path lost, sync rep
 | Gateway restarts with unflushed cursors | At most ~2 s of acknowledgements/read marks are lost (graceful shutdown flushes); clients re-acknowledge, some messages are re-delivered and deduplicated | shutdown flush tested; crash not tested |
 | Database down during a cursor flush | The batch is dropped and logged (throttled); clients acknowledge again after their next batch | by construction |
 | Duplicate `GATEWAY_ID` on two replicas | Each treats the other's connections as local and skips them: **cross-replica live delivery silently stops** (sync still works). Operators must keep ids unique | not detected by the code |
+
+## Phase 4B expectations (outbox, Kafka, consumers)
+| Scenario | Expected behavior | Evidence |
+|---|---|---|
+| The worker is down | Messaging is unaffected (the API never talks to Kafka). Events wait in `outbox_events`; when a worker returns it drains them in order. Nothing is lost | pipeline test sends messages with no publisher running, then starts it |
+| Kafka is down or unreachable | Same as above; the publisher retries with exponential backoff and jitter, and rows are never marked published without a broker acknowledgement. The backlog is logged every 30 s | publisher unit tests with an injected failing producer; broker outage not tested against a real broker |
+| Kafka rejects a record permanently (for example too large) | The row is parked (`dead_at`, `last_error`) and the queue moves on | unit test; real-broker classification is an assumption to confirm |
+| The publisher crashes between the broker acknowledgement and marking the row | The row is published again; consumers see the same event id twice and apply it once | unit test (failed mark) and pipeline test (injected duplicate) |
+| Two workers start | One wins the advisory lock and publishes; the other waits as a standby. If the leader dies the standby takes over; a short overlap can publish duplicates | leader test; failover timing not measured |
+| A consumer crashes after processing but before committing | The replacement re-reads the records, finds the claims in `consumed_events` and skips them; effects are not repeated | pipeline test ("crash before commit") |
+| A handler fails transiently | Retried with backoff (default 5 attempts); the transaction rolls back each time so no partial effects | runner unit tests |
+| A handler keeps failing, or the record is malformed or from a newer schema | Moved to `<topic>.dlq` with an explanation; the partition continues | runner unit tests and real-Kafka tests |
+| The dead-letter write itself fails | The runner keeps retrying and does not commit, so the event is never dropped | runner unit tests |
+| Redis (presence) is down while the planner runs | The planner treats everyone as offline and over-notifies rather than failing or losing events | planner unit test |
+| Database down during consumption | Handlers fail, retry, then dead-letter after the attempts are exhausted; a long outage can therefore dead-letter events that need replay from the DLQ (no replay tool yet) | by construction |
+| A new consumer is deployed | It replays the retained topic from the start (7 days); consumers must be idempotent and cheap to catch up | by design |

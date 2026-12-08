@@ -49,6 +49,15 @@ Defined in `.env.example`; `make env` generates `.env` with random secrets. Chan
 | `ARGON2_MEMORY_KIB`, `ARGON2_TIME`, `ARGON2_THREADS` | backend | no (65536, 3, 2) | password hashing cost; tune per hardware |
 | `ARGON2_MAX_CONCURRENT` | backend | no (CPU count) | concurrent hashes; memory use is this times `ARGON2_MEMORY_KIB` |
 | `TRUST_PROXY_HEADERS` | backend | no (`false`) | `true` only behind exactly one trusted proxy that appends `X-Forwarded-For` |
+| `WORKER_ROLES` | worker | no (`outbox,planner`) | which roles this worker runs |
+| `WORKER_ID` | worker | no (generated) | recorded as the producer on events |
+| `WORKER_HTTP_ADDR` | worker | no (`:8090`) | worker health endpoints (`/healthz`, `/readyz`) |
+| `KAFKA_BROKERS` | backend (optional check), worker (**required**) | worker: yes | comma-separated `host:port` |
+| `KAFKA_TOPIC_PARTITIONS`, `KAFKA_REPLICATION_FACTOR` | worker | no (12, 1) | used when the worker creates topics |
+| `ENSURE_TOPICS_ON_START` | worker | no (true; **false in production**) | create the topics at start |
+| `OUTBOX_POLL_INTERVAL`, `OUTBOX_BATCH_SIZE`, `OUTBOX_RETENTION` | worker | no (200 ms, 100, 24 h) | publisher tuning; retention of published rows |
+| `CONSUMED_EVENTS_RETENTION` | worker | no (7 days) | keep at least as long as the topics' retention |
+| `CONSUMER_MAX_ATTEMPTS`, `CONSUMER_GROUP_PREFIX` | worker | no (5, `chat`) | retries before dead-lettering; consumer groups are `<prefix>.<role>` |
 | `GATEWAY_ID` | backend | no (generated per process) | unique per replica; 1 to 64 letters, digits, `.`, `-`, `_` (no `/`). Set it explicitly (for example the pod name) so logs and metrics are readable; two replicas with the same id would skip each other's pushes |
 | `WS_FLUSH_INTERVAL` | backend | no (2 s) | how often coalesced ack/read cursors are written |
 | `WS_PRESENCE_GRACE` | backend | no (8 s) | delay before a user is announced offline |
@@ -85,3 +94,17 @@ Compose uses version lines for convenience. Before any shared or production use,
 make up-multi          # backend on :8080 (gw-1) and :8082 (gw-2), plus the frontend
 ```
 Log in as two users on the debug page (`/ws-debug.html`), connect one with the default WebSocket base and the other with `127.0.0.1:8082`, and send messages between them. The `gateway stats` log lines (`remote_published_total`, `remote_received_total`, `remote_failed_total`, `remote_dropped_total`) show the cross-gateway traffic. Stop Redis (`docker compose stop redis`) while chatting to see live delivery between gateways pause and sync recover it.
+
+## The worker (Phase 4B)
+The worker is a separate process (`cmd/worker`, same image as the API, entrypoint `/app/worker`) that runs the outbox publisher and the event consumers. **The API never talks to Kafka**: messaging works without the worker and without Kafka; events wait in PostgreSQL.
+
+```
+make up-workers        # core + Kafka + Kafka UI + the worker (creates the topics in development)
+make kafka-topics      # create the topics without running a worker
+make run-worker        # run the worker on the host (needs `make up-streaming` and `make migrate-up`)
+make test-kafka        # Kafka and pipeline integration tests (stop the worker first)
+```
+- Run **two or more workers** for availability: one outbox publisher is elected by a PostgreSQL advisory lock, the others wait. Consumers in the same group split the partitions.
+- **Production:** set `ENSURE_TOPICS_ON_START=false` and create topics through your normal process (partition counts matter and must not change later); enable Kafka TLS, SASL and ACLs; run workers with `APP_ENV=production` (rejects `sslmode=disable`).
+- Watch the `outbox backlog` log line (`pending`, `oldest_age_seconds`, `dead`) and the dead-letter topics (`*.dlq`, visible in Kafka UI at http://127.0.0.1:8081). Rows with `dead_at` set and dead letters currently need manual attention; there is no replay tool yet.
+- Worker health: `GET :8090/healthz` (liveness), `GET :8090/readyz` (PostgreSQL and Kafka reachable).

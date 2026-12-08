@@ -66,3 +66,19 @@ Not covered: heartbeat/pong timeout; multi-gateway delivery (Phase 4A); behavior
 | OpenAPI covers all 31 routes plus the WebSocket route | unit | `internal/transport/httpapi` |
 
 Not covered: the Redis-backed bus and registry together with the real gateway under load (the end-to-end tests use the in-memory bus; Redis is tested separately at the adapter level); two real processes; Redis failover; `GATEWAY_ID` collisions; messages arriving out of order from another gateway; client reducer behavior. **No load figures exist.**
+
+## Phase 4B test inventory
+| Area | Type | Location |
+|---|---|---|
+| Envelope validation and round trip, schema-version handling, forward compatibility, permanent errors, payloads carry no content | unit | `internal/platform/events/events_test.go` |
+| **Consumer runner:** ordered processing and commit-after-processing, redelivery applies effects once, retries then success, exhausted retries to the DLQ, permanent errors skip retries, malformed and future-schema records dead-lettered, unknown types ignored, DLQ failure blocks the commit, commit failure tolerated, cancellation commits only finished work | unit (fakes) | `internal/platform/events/runner_test.go` |
+| **Outbox publisher:** envelopes and headers, nothing marked published before the broker acknowledges, partial failure, permanent rejection parks the row, malformed rows parked, failed mark means republish, batch bound, only the leader publishes, losing leadership stops publishing | unit (fakes) | `internal/app/outbox` |
+| Planner: offline vs online, nobody to notify, presence outage fails safe, retryable vs permanent errors, system messages | unit (fakes) | `internal/app/planner` |
+| Worker configuration (roles, requirements per role, production rules, no secrets in logs) | unit | `internal/platform/config/worker_test.go` |
+| Events written in the message transaction (created, updated, deleted), none for retries, refused writes or no-ops, no content in payloads, atomic with the caller's transaction, queue order and marking, retention pruning, advisory-lock exclusivity, idempotent processing with rollback, recipient selection, stored rows form valid envelopes | integration (PostgreSQL) | `internal/store/postgres/outbox_integration_test.go` |
+| Producer, consumer, commit and resume, permanent-error classification, dead-letter headers, the runner against a real broker (duplicates, poison event, restart) | integration (Kafka) | `internal/platform/kafka/kafka_integration_test.go` |
+| **Whole pipeline:** accepted while nothing runs, drained by the publisher, planned, follow-ups published and read back, duplicate and "crash before commit" harmless, poison record dead-lettered | integration (PostgreSQL + Kafka) | `internal/app/pipeline_integration_test.go` |
+
+Kafka tests run with `make test-kafka` (needs `make up-streaming`, `KAFKA_TESTS=1`, and no running worker); **CI does not run them** (no Kafka service), so they skip there.
+
+Not covered: a real broker outage or restart; real leader failover timing; behavior under load (no Kafka load figures exist); multiple partitions being consumed by several workers; consumer rebalances under churn; the worker binary itself (`cmd/worker`).

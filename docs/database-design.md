@@ -55,3 +55,14 @@ Migrations use goose (`-- +goose Up/Down`), run via `make migrate-up`. Requires 
 **`ListChanges` bound:** reads `conversations.last_seq` first and adds `mod_seq <= last_seq`, which is what makes `last_seq` a safe cursor under concurrent writers.
 
 **Known gaps:** no purge of cursor rows for long-inactive devices; the `updated_at` ordering used by server-driven sync is not indexed; no partitioning.
+
+## Phase 4B schema (migration 00010)
+**outbox_events**: `id` (UUIDv7; the event id), `topic`, `key` (Kafka partition key), `event_type`, `payload jsonb` (identifiers and counters only), `created_at`, `published_at`, `dead_at`, `attempts`, `last_error`. A CHECK forbids a row being both published and dead. Partial index `outbox_pending_idx (id) WHERE published_at IS NULL AND dead_at IS NULL` is the publisher's queue; `outbox_published_idx` serves retention cleanup (published rows are deleted after 24 h).
+
+**consumed_events**: PK `(consumer, event_id)`, `processed_at`. A consumer inserts its claim in the same transaction as its effects (`INSERT ... ON CONFLICT DO NOTHING`; zero rows inserted means "already processed"). Rows older than the topic retention (7 days) are pruned hourly by the worker.
+
+**Where events are written:** `SendMessage` (non-duplicate sends only), `EditMessage`, `DeleteMessage` (non-no-op only), and the planner (follow-up `notification.requested` rows) all insert into `outbox_events` inside their own transaction. A rolled-back transaction leaves no event.
+
+**Leader election** uses a session-level advisory lock (`pg_try_advisory_lock`, key `0x4f55424f4f58`) on a dedicated connection; no table is involved.
+
+**Growth:** one row per message and per edit/delete while the worker is down (a few hundred bytes each, plus indexes). Unmeasured. Dead rows are never deleted automatically.

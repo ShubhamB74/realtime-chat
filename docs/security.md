@@ -1,6 +1,6 @@
 # Security
 
-Status: Phase 2, 3 and 4A threat model and controls. Controls are implemented in code and tests but **not yet executed** (see docs/phase-2-acceptance-report.md). No external security review has taken place.
+Status: Phase 2, 3, 4A and 4B threat model and controls. Controls are implemented in code and tests but **not yet executed** (see docs/phase-2-acceptance-report.md). No external security review has taken place.
 
 ## Principles
 Least privilege; server-side authorization on every resource; no hardcoded credentials; no message content, secrets or personal data in logs; AI output is untrusted; fail safely.
@@ -35,6 +35,12 @@ Accounts and credentials; message content (Phase 3+); session tokens; conversati
 | Presence as a tracking channel | Subscriptions only for users you share an active conversation of at most 50 members with; others silently omitted (no existence leak); 50 subscriptions per connection; no presence in large groups | Anyone you share a small conversation with can see when you are online; there is no "appear offline" setting yet |
 | Read receipts reveal behavior | Read position is shared with the other participant in direct conversations, and via the on-demand seen-by view in groups | Always on; no per-user opt-out yet |
 | Cursor and receipt flooding | Per-connection event rate limit, coalescing buffer capped at 10,000 entries (excess refused with a retryable error), one transaction per flush | Unmeasured |
+| Message content leaking through the event stream | Event payloads are identifiers and counters only; a unit test fails if a payload type gains a body or content field; the store integration test checks that stored events never contain the message text | Identifiers and timing still reveal who talks in which conversation to anyone who can read the topics |
+| Unauthorized access to Kafka | **Not implemented in development (plaintext, no authentication).** Production must use TLS, SASL authentication and per-service ACLs (producer: worker only; consumers: their own groups and topics) | Open until deployment hardening (Phase 8) |
+| Poisoned or forged events | Consumers validate the envelope strictly and reject malformed records and newer schema versions into the dead-letter topic; payload fields are validated before use | Anyone with write access to the topic can still publish plausible events: restrict producers with ACLs |
+| Dead-letter topics as a data store | Dead letters keep the original record (identifiers only) for 30 days | Treat them with the same access rules as the main topics |
+| Duplicate side effects | Idempotent processing keyed on the event id inside the consumer's transaction | Effects outside the database (push providers, Phase 5) need their own idempotency keys |
+| Silent loss of events | Outbox in the writing transaction; offset committed only after processing or dead-lettering; dead-letter failure blocks the commit | Parked outbox rows and dead letters are not alerted on yet |
 | Misconfiguration | Startup validation: secret length, TTL ordering, `sslmode=disable` rejected in production | |
 | SQL injection | All queries are parameterized | |
 

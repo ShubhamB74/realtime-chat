@@ -6,7 +6,7 @@ COMPOSE := docker compose --env-file .env -f infrastructure/docker/docker-compos
 export
 
 .DEFAULT_GOAL := help
-.PHONY: up-multi load-seed load-baseline help env bootstrap deps frontend-deps ai-deps \
+.PHONY: up-workers run-worker kafka-topics test-kafka up-multi load-seed load-baseline help env bootstrap deps frontend-deps ai-deps \
         up up-streaming up-apps down down-volumes ps logs \
         migrate-up migrate-down migrate-status \
         run build test test-integration lint fmt check-health \
@@ -50,14 +50,17 @@ up-streaming: env ## Start core + kafka and kafka-ui
 up-apps: env ## Start core + backend, frontend, ai-service (needs `make bootstrap` first)
 	$(COMPOSE) --profile core --profile apps up -d --build --wait
 
+up-workers: env ## Start core + Kafka + the worker (outbox publisher and planner)
+	$(COMPOSE) --profile core --profile streaming --profile workers up -d --build --wait
+
 up-multi: env ## Start two backend gateways (:8080 and :8082) for cross-gateway testing
 	$(COMPOSE) --profile core --profile apps --profile multi up -d --build --wait
 
 down: ## Stop all services (keeps data volumes)
-	$(COMPOSE) --profile core --profile streaming --profile apps --profile multi down
+	$(COMPOSE) --profile core --profile streaming --profile apps --profile multi --profile workers down
 
 down-volumes: ## Stop all services and DELETE data volumes
-	$(COMPOSE) --profile core --profile streaming --profile apps --profile multi down -v
+	$(COMPOSE) --profile core --profile streaming --profile apps --profile multi --profile workers down -v
 
 ps: ## Show service status
 	$(COMPOSE) --profile core --profile streaming --profile apps ps
@@ -86,6 +89,16 @@ load-seed: ## Create load-test users, groups and tokens in the dev database -> t
 
 load-baseline: ## Run the k6 baseline against a running backend (needs k6 and `make load-seed`)
 	k6 run tests/load/k6/chat.js
+
+# ---- Kafka pipeline (Phase 4B) ----------------------------------------------------------------
+kafka-topics: ## Create the Kafka topics (needs `make up-streaming`)
+	cd backend && go run ./cmd/worker -init-topics
+
+run-worker: ## Run the worker on the host (needs `make up-streaming` and `make migrate-up`)
+	cd backend && go run ./cmd/worker
+
+test-kafka: ## Kafka integration tests (needs `make up-streaming`; stop any running worker first)
+	cd backend && KAFKA_TESTS=1 go test -tags=integration -race -count=1 ./internal/platform/kafka/... ./internal/app/...
 
 # ---- backend ---------------------------------------------------------------------------------
 run: ## Run the backend on the host (needs `make up` and `make migrate-up`)

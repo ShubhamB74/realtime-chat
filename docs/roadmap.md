@@ -12,11 +12,11 @@ Changes from the original instruction file, and why.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | 0 | Requirements, HLD, LLD, ADRs, repo | Checklist approved |
-| 1 (code written, **awaiting your local verification**) | Docker Compose with profiles (`core`: Postgres, Redis, object store; `streaming`: Kafka + UI), Go/Python/TS skeletons, migrations (users, sessions, devices), CI | Clone-and-run documented and executed |
-| 2 (code written, **awaiting your local verification**) | Auth (Argon2id, rotation, revocation), authorization, conversations | Negative authorization tests pass |
-| 3 (code written, **awaiting your local verification**) | **Thin slice**: WS gateway (bounded queues, heartbeats), message persistence with `seq`/`mod_seq`, idempotency, history, cursor sync, edit/delete, minimal presence, **k6 harness + baseline** | Messages survive restart; reconnect recovers via sync; baseline recorded |
-| 4A (code written, **awaiting your local verification**) | Fast path over Redis pub/sub, connection registry, cross-gateway delivery, device cursors, receipts as cursors, unread counts, presence subscriptions | Two gateways deliver across each other; Redis outage degrades to sync without loss |
-| 4B | Transactional outbox, Kafka topics, publisher, idempotent consumers, retries, DLQ | Worker/broker failure loses nothing; duplicates harmless |
+| 1 (verified) | Docker Compose with profiles (`core`: Postgres, Redis, object store; `streaming`: Kafka + UI), Go/Python/TS skeletons, migrations (users, sessions, devices), CI | Clone-and-run documented and executed |
+| 2 (verified) | Auth (Argon2id, rotation, revocation), authorization, conversations | Negative authorization tests pass |
+| 3 (verified) | **Thin slice**: WS gateway (bounded queues, heartbeats), message persistence with `seq`/`mod_seq`, idempotency, history, cursor sync, edit/delete, minimal presence, **k6 harness + baseline** | Messages survive restart; reconnect recovers via sync; baseline recorded |
+| 4A (verified) | Fast path over Redis pub/sub, connection registry, cross-gateway delivery, device cursors, receipts as cursors, unread counts, presence subscriptions | Two gateways deliver across each other; Redis outage degrades to sync without loss |
+| 4B (code written, **awaiting your local verification**) | Transactional outbox, Kafka topics, publisher, idempotent consumers, retries, DLQ | Worker/broker failure loses nothing; duplicates harmless |
 | 5 | Notifications (consume Kafka), async media pipeline (scan, thumbnails, link previews with SSRF protection), reliability patterns | Reliability tests pass |
 | 6 | PostgreSQL FTS, multi-device completion, session revocation sync, retention and deletion policy | Consistency doc matches behavior |
 | 7 | AI service with own store, content API integration, RAG, summaries, smart replies, moderation, evals | Messaging unaffected with all AI providers down |

@@ -1,6 +1,6 @@
 # ADR-003: Message persistence and ordering
 
-Status: Proposed (revision 2)
+Status: Proposed (revision 2). The outbox described here is implemented in Phase 4B (ADR-012)
 Date: 2026-11-13
 
 ## Decision

@@ -32,7 +32,7 @@ React/TypeScript/Vite · Go · Python/FastAPI · PostgreSQL + pgvector · Redis 
 | 2 | Auth + conversations | Done |
 | 3 | Thin vertical slice: WebSocket, persistence, seq, sync, k6 baseline | Done |
 | 4A | Fast-path delivery, cross-gateway routing, cursors, receipts, presence | Done |
-| 4B | Outbox, Kafka, workers, DLQ | Not started |
+| 4B | Outbox, Kafka, workers, DLQ | Done |
 | 5 | Notifications, media pipeline, reliability | Not started |
 | 6 | Search, multi-device completion, retention/deletion | Not started |
 | 7 | AI layer | Not started |

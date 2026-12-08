@@ -34,6 +34,7 @@ Sources are web searches; secondary sources are marked. Anything not confirmed o
 | Object store | SeaweedFS (dev) | ADR-008 | Image tag **not pinned**, see TODO in compose |
 | Kafka UI | `kafbat/kafka-ui` | Maintained fork name from memory | **Unverified, not pinned** |
 | WebSocket library | `github.com/coder/websocket` | pkg.go.dev shows v1.8.15 published 2026-06-15; maintained by Coder; resolved to an exact version by `make deps` | Verified (secondary check of repo activity); exact version recorded in `go.sum` |
+| Kafka client (Go) | `github.com/twmb/franz-go` (with `pkg/kadm`, `pkg/kerr`) | README shows v1.21.0; pkg.go.dev lists v1.20.7 (Feb 2026) as not the latest; resolved to an exact version by `make deps` | Verified (maintained, pure Go, idempotent producer); exact version in `go.sum` |
 | k6 (load testing) | not pinned | Installed by the developer; version to be recorded with each baseline run | Not verified |
 | Node | 22 | Present in the development sandbox | Verified locally |
 | Python | 3.12 | Present in the development sandbox | Verified locally |
